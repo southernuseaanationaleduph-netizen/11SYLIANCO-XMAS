@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Christmas Wishlist</title>
+<style>
+  :root { --bg:#14402f; --light:#3f8a62; --card:#1b5440; --text:#f2f7f3; --accent:#a9d8b8; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; font-family:Georgia, serif; color:var(--text); background-color:var(--bg);
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cg fill='%233f8a62' opacity='.45'%3E%3Cpolygon points='30,20 18,42 42,42'/%3E%3Cpolygon points='30,32 14,58 46,58'/%3E%3Crect x='27' y='58' width='6' height='7'/%3E%3Cpolygon points='115,95 103,117 127,117'/%3E%3Cpolygon points='115,107 99,133 131,133'/%3E%3Crect x='112' y='133' width='6' height='7'/%3E%3C/g%3E%3Cg stroke='%233f8a62' stroke-width='2' opacity='.45'%3E%3Cpath d='M110 20v20M100 30h20M103 23l14 14M117 23l-14 14'/%3E%3Cpath d='M40 100v16M32 108h16M34 102l12 12M46 102l-12 12'/%3E%3C/g%3E%3C/svg%3E");
+  }
+  .wrap { max-width:480px; margin:0 auto; padding:40px 18px; }
+  h1 { text-align:center; font-weight:normal; margin:0 0 6px; font-size:28px; }
+  .sub { text-align:center; color:var(--accent); margin:0 0 28px; font-size:15px; }
+  .card { background:var(--card); border:1px solid var(--light); border-radius:10px; padding:20px; }
+  button, input, textarea { font:inherit; }
+  .menu button { display:block; width:100%; margin-bottom:12px; padding:14px; background:var(--bg); color:var(--text); border:1px solid var(--light); border-radius:8px; cursor:pointer; font-size:17px; }
+  .menu button:hover, .btn:hover { background:var(--light); }
+  label { display:block; margin-bottom:10px; line-height:1.4; }
+  input, textarea { width:100%; padding:10px; border-radius:6px; border:1px solid var(--light); background:#0f3226; color:var(--text); }
+  textarea { min-height:140px; resize:vertical; }
+  .btn { margin-top:12px; padding:10px 18px; background:var(--light); color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  .btn.ghost { background:transparent; border:1px solid var(--light); margin-left:8px; }
+  .msg { margin-top:14px; color:var(--accent); }
+  .err { color:#ffb4a8; }
+  .match { display:block; width:100%; text-align:left; margin-top:8px; padding:10px; background:var(--bg); color:var(--text); border:1px solid var(--light); border-radius:6px; cursor:pointer; }
+  .wish { white-space:pre-wrap; background:#0f3226; padding:12px; border-radius:6px; margin:10px 0; }
+  .log { font-size:14px; color:var(--accent); padding-left:18px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Christmas Wishlist</h1>
+  <p class="sub">Monito Monita wishlist</p>
+
+  <div id="menu" class="card menu">
+    <button onclick="start('add')">Add Wishlist</button>
+    <button onclick="start('search')">Search for Wishlist</button>
+    <button onclick="start('update')">Update Wishlist</button>
+  </div>
+
+  <div id="panel" class="card hidden">
+    <div id="step1">
+      <label id="prompt"></label>
+      <input id="code" type="text" autocomplete="off" placeholder="Codename">
+      <button class="btn" onclick="findCode()">Enter</button>
+      <button class="btn ghost" onclick="home()">Back</button>
+    </div>
+    <div id="matches" class="hidden"></div>
+    <div id="result" class="hidden"></div>
+    <div id="msg" class="msg"></div>
+  </div>
+</div>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbxQghif7iSYZV5a4MO5Mkt93odJgLQ2ieUYztJxrFABZtOXzTENtOpX0C71HTqmrAjonw/exec';
+let mode = '', row = 0;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function say(t, err) { $('msg').textContent = t || ''; $('msg').className = 'msg' + (err ? ' err' : ''); }
+
+function start(m) {
+  mode = m;
+  $('menu').classList.add('hidden');
+  $('panel').classList.remove('hidden');
+  $('step1').classList.remove('hidden');
+  $('matches').classList.add('hidden');
+  $('result').classList.add('hidden');
+  $('code').value = '';
+  say('');
+  $('prompt').textContent = m === 'search'
+    ? 'Please enter the codename of the person you picked.'
+    : 'Please enter your codename.';
+  $('code').focus();
+}
+
+function home() {
+  $('panel').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+}
+
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') findCode(); });
+
+async function get(params) {
+  const r = await fetch(API_URL + '?' + new URLSearchParams(params));
+  return r.json();
+}
+
+async function findCode() {
+  const q = $('code').value.trim();
+  if (!q) return say('Please type a codename.', true);
+  say('Searching...');
+  try {
+    const d = await get({ action: 'find', q });
+    if (!d.ok) return say(d.error, true);
+    if (d.matches.length && d.matches[0].score === 1) return pick(d.matches[0].row);
+    if (!d.matches.length) {
+      if (mode === 'search') return say('No codename found. Check the spelling and try again.', true);
+      return offerNew(q);
+    }
+    say('');
+    $('step1').classList.add('hidden');
+    $('matches').classList.remove('hidden');
+    $('matches').innerHTML = '<label>Is this the codename?</label>' +
+      d.matches.map(m => `<button class="match" onclick="pick(${m.row})">${esc(m.codename)}</button>`).join('') +
+      (mode === 'search'
+        ? '<button class="btn ghost" style="margin-left:0" onclick="start(mode)">None of these</button>'
+        : `<button class="btn ghost" style="margin-left:0" onclick="offerNew('${esc(q).replace(/'/g, '')}')">None of these</button>`);
+  } catch (e) { say('Something went wrong. Please try again.', true); }
+}
+
+function offerNew(q) {
+  say('');
+  $('step1').classList.add('hidden');
+  $('matches').classList.remove('hidden');
+  $('matches').innerHTML = `<p>No matching codename found. Add <b>${esc(q)}</b> as a new codename?</p>
+    <button class="btn" id="newbtn">Yes, add it</button>
+    <button class="btn ghost" onclick="start(mode)">No, try again</button>`;
+  $('newbtn').onclick = async () => {
+    say('Saving...');
+    try {
+      const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'newcode', name: q }) });
+      const d = await r.json();
+      if (!d.ok) return say(d.error, true);
+      pick(d.row);
+    } catch (e) { say('Something went wrong. Please try again.', true); }
+  };
+}
+
+async function pick(r) {
+  row = r;
+  say('Loading...');
+  try {
+    const d = await get({ action: 'get', row: r });
+    if (!d.ok) return say(d.error, true);
+    say('');
+    $('matches').classList.add('hidden');
+    $('result').classList.remove('hidden');
+    show(d.data);
+  } catch (e) { say('Something went wrong. Please try again.', true); }
+}
+
+function show(d) {
+  const box = $('result');
+  if (mode === 'search') {
+    if (!d.wishlist) {
+      box.innerHTML = `<b>${esc(d.codename)}</b><p>No wishlist yet.</p>` + backBtn();
+      return;
+    }
+    box.innerHTML = `<b>${esc(d.codename)}</b>
+      <div class="wish">${esc(d.wishlist)}</div>
+      <div>Last updated: ${esc(d.lastUpdated)}</div>
+      <p>Activity log:</p><ul class="log">${d.log.map(l => '<li>' + esc(l) + '</li>').join('')}</ul>` + backBtn();
+    return;
+  }
+  if (mode === 'update' && d.closed) {
+    box.innerHTML = `<b>${esc(d.codename)}</b><p>Update Wishlist is now closed.</p>` + backBtn();
+    return;
+  }
+  if (mode === 'add' && d.wishlist) {
+    box.innerHTML = `<b>${esc(d.codename)}</b><p>You already have a wishlist. Use "Update Wishlist" to change it.</p>` + backBtn();
+    return;
+  }
+  box.innerHTML = `<b>${esc(d.codename)}</b>
+    <label style="margin-top:10px">${mode === 'add' ? 'Type your wishlist:' : 'Edit your wishlist:'}</label>
+    <textarea id="wl">${mode === 'update' ? esc(d.wishlist) : ''}</textarea>
+    <button class="btn" onclick="save()">Save</button>
+    <button class="btn ghost" onclick="home()">Cancel</button>`;
+}
+
+function backBtn() { return '<button class="btn" onclick="home()">Back to menu</button>'; }
+
+async function save() {
+  const wishlist = $('wl').value.trim();
+  if (!wishlist) return say('Wishlist is empty.', true);
+  say('Saving...');
+  try {
+    const r = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ mode, row, wishlist })
+    });
+    const d = await r.json();
+    if (!d.ok) return say(d.error, true);
+    $('result').innerHTML = '<p>Saved! Merry Christmas!</p>' + backBtn();
+    say('');
+  } catch (e) { say('Something went wrong. Please try again.', true); }
+}
+</script>
+</body>
+</html>
